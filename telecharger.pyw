@@ -456,11 +456,17 @@ class Application:
 def main():
     try:
         import ctypes
+        # identite propre dans la barre des taches (meme valeur que creer-raccourcis.ps1)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VBG.Telechargeur")
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # texte net sur ecran agrandi
     except (OSError, AttributeError):
         pass
     completer_path()
     racine = tk.Tk()
+    try:
+        racine.iconbitmap(default=os.path.join(ICI, "charte", "logo-vbg.ico"))
+    except tk.TclError:
+        pass  # icone absente : la fenetre s'ouvre quand meme
     try:
         Application(racine)
     except Exception as erreur:  # sans console, une erreur serait invisible

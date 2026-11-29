@@ -67,7 +67,7 @@ Pour qui reprend le code, humain ou assistant.
 
 ## Télécharger une vidéo YouTube
 
-Double-cliquer sur `Telecharger une video.cmd` (ou son raccourci), coller le lien, choisir **Match de volley** ou **Autre vidéo**, cliquer sur **Télécharger**. Un match arrive dans `matchs/`, une autre vidéo dans `Téléchargements\YouTube`, dans la meilleure qualité disponible (réglages dans `yt-dlp.conf`). Nécessite Python, yt-dlp, ffmpeg et Deno. À réserver à ses propres vidéos ou à celles dont on a l'accord de l'auteur.
+Double-cliquer sur `Telecharger une video.cmd` (ou son raccourci), coller le lien, choisir **Match de volley** ou **Autre vidéo**, cliquer sur **Télécharger**. Un match arrive dans `matchs/`, une autre vidéo dans `Téléchargements\YouTube`, dans la meilleure qualité disponible (réglages dans `yt-dlp.conf`). Les raccourcis du Bureau et du menu Démarrer se créent avec `creer-raccourcis.ps1`. Nécessite Python, yt-dlp, ffmpeg et Deno. À réserver à ses propres vidéos ou à celles dont on a l'accord de l'auteur.
 
 ## Outil de montage (montage.py)
 
