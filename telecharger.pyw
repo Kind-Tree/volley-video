@@ -1,5 +1,6 @@
-"""Fenetre de telechargement d'un match YouTube vers le dossier matchs/.
+"""Fenetre de telechargement d'une video YouTube.
 
+Un match va dans le dossier matchs/, une autre video dans Telechargements/YouTube.
 Les reglages de qualite sont dans yt-dlp.conf, les couleurs dans charte/vbg-theme.css.
 """
 import os
@@ -35,6 +36,19 @@ def completer_path():
         except OSError:
             continue
         os.environ["PATH"] += os.pathsep + os.path.expandvars(valeur)
+
+
+def dossier_autres():
+    """Sous-dossier YouTube du dossier Telechargements de Windows."""
+    try:
+        with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as cle:
+            base = os.path.expandvars(
+                winreg.QueryValueEx(cle, "{374DE290-123F-4565-9164-39C4925E467B}")[0])
+    except OSError:
+        base = os.path.join(os.path.expanduser("~"), "Downloads")
+    return os.path.join(base, "YouTube")
 
 
 def couleurs():
@@ -82,7 +96,7 @@ class Application:
     # ---------- Interface ----------
     def construire(self):
         c, r = self.c, self.racine
-        r.title("Télécharger un match")
+        r.title("Télécharger une vidéo")
         r.configure(bg="white")
         r.resizable(False, False)
 
@@ -92,7 +106,7 @@ class Application:
         tk.Label(entete, image=self.logo, bg=c["noir"]).pack(side="left", padx=(0, 18))
         titres = tk.Frame(entete, bg=c["noir"])
         titres.pack(side="left")
-        for texte, couleur in (("TÉLÉCHARGER", "white"), ("UN MATCH YOUTUBE", c["orange"])):
+        for texte, couleur in (("TÉLÉCHARGER", "white"), ("UNE VIDÉO YOUTUBE", c["orange"])):
             tk.Label(titres, text=texte, bg=c["noir"], fg=couleur,
                      font=("Arial", 18, "bold")).pack(anchor="w")
 
@@ -116,21 +130,30 @@ class Application:
         self.bouton_coller = self.bouton(corps, "Coller", self.coller)
         self.bouton_coller.grid(row=1, column=2, padx=(8, 0), sticky="we")
 
-        tk.Label(corps, text="Facultatif : pour nommer le fichier", bg="white", fg=c["gris"],
-                 font=("Arial", 9)).grid(row=2, column=0, columnspan=3, sticky="w", pady=(12, 4))
-        etiquette("Date (14/11/2026)", 3)
-        etiquette("Adversaire", 3, 1)
-        self.date = champ(width=14)
-        self.date.grid(row=4, column=0, sticky="we", padx=(0, 8), ipady=4)
-        self.adversaire = champ()
-        self.adversaire.grid(row=4, column=1, columnspan=2, sticky="we", ipady=4)
+        self.type = tk.StringVar(value="match")
+        choix = tk.Frame(corps, bg="white")
+        choix.grid(row=2, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        for texte, valeur in (("Match de volley", "match"), ("Autre vidéo", "autre")):
+            tk.Radiobutton(choix, text=texte, value=valeur, variable=self.type,
+                           command=self.changer_type, bg="white", activebackground="white",
+                           fg=c["texte"], selectcolor="white", font=("Arial", 10, "bold"),
+                           cursor="hand2").pack(side="left", padx=(0, 18))
+
+        self.aide = tk.Label(corps, bg="white", fg=c["gris"], font=("Arial", 9))
+        self.aide.grid(row=3, column=0, columnspan=3, sticky="w", pady=(6, 4))
+        etiquette("Date (14/11/2026)", 4)
+        etiquette("Adversaire", 4, 1)
+        self.date = champ(width=14, disabledbackground=c["fond"])
+        self.date.grid(row=5, column=0, sticky="we", padx=(0, 8), ipady=4)
+        self.adversaire = champ(disabledbackground=c["fond"])
+        self.adversaire.grid(row=5, column=1, columnspan=2, sticky="we", ipady=4)
 
         self.bouton_go = tk.Button(
             corps, text="TÉLÉCHARGER", command=self.lancer, font=("Arial", 12, "bold"),
             bg=c["orange"], fg="white", activebackground=c["orange-texte"],
             activeforeground="white", disabledforeground="white", relief="flat",
             cursor="hand2", pady=8)
-        self.bouton_go.grid(row=5, column=0, columnspan=3, sticky="we", pady=(16, 10))
+        self.bouton_go.grid(row=6, column=0, columnspan=3, sticky="we", pady=(16, 10))
 
         style = ttk.Style()
         style.theme_use("clam")
@@ -138,21 +161,31 @@ class Application:
                         troughcolor=c["fond"], bordercolor=c["filet"],
                         lightcolor=c["orange"], darkcolor=c["orange"])
         self.barre = ttk.Progressbar(corps, style="VBG.Horizontal.TProgressbar", maximum=100)
-        self.barre.grid(row=6, column=0, columnspan=3, sticky="we")
+        self.barre.grid(row=7, column=0, columnspan=3, sticky="we")
 
         self.etat = tk.Label(corps, text="Colle un lien puis clique sur Télécharger.", bg="white",
                              fg=c["texte"], font=("Arial", 10, "bold"), justify="left",
                              anchor="w", wraplength=480)
-        self.etat.grid(row=7, column=0, columnspan=3, sticky="we", pady=8)
+        self.etat.grid(row=8, column=0, columnspan=3, sticky="we", pady=8)
 
         self.journal = tk.Text(corps, height=6, width=60, font=("Consolas", 8), bg=c["fond"],
                                fg=c["gris"], relief="flat", wrap="word", state="disabled")
-        self.journal.grid(row=8, column=0, columnspan=3, sticky="we")
+        self.journal.grid(row=9, column=0, columnspan=3, sticky="we")
         self.journal.bind("<Button-1>", lambda e: self.journal.focus_set())
 
-        self.bouton(corps, "Ouvrir le dossier des matchs", self.ouvrir_dossier).grid(
-            row=9, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        self.bouton_dossier = self.bouton(corps, "", self.ouvrir_dossier)
+        self.bouton_dossier.grid(row=10, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        self.changer_type()
         self.lien.focus_set()
+
+    def changer_type(self):
+        match = self.type.get() == "match"
+        for entree in (self.date, self.adversaire):
+            entree.configure(state="normal" if match else "disabled")
+        self.aide.configure(text="Facultatif : pour nommer le fichier" if match else
+                            "Rangée dans Téléchargements\\YouTube, avec le titre de la vidéo")
+        self.bouton_dossier.configure(
+            text="Ouvrir le dossier des matchs" if match else "Ouvrir le dossier des vidéos")
 
     def bouton(self, parent, texte, action):
         return tk.Button(parent, text=texte, command=action, font=("Arial", 10),
@@ -190,8 +223,9 @@ class Application:
         self.journal.configure(state="disabled")
 
     def ouvrir_dossier(self):
-        os.makedirs(MATCHS, exist_ok=True)
-        os.startfile(MATCHS)
+        dossier = MATCHS if self.type.get() == "match" else dossier_autres()
+        os.makedirs(dossier, exist_ok=True)
+        os.startfile(dossier)
 
     # ---------- Telechargement ----------
     def lancer(self):
@@ -202,8 +236,9 @@ class Application:
             self.afficher("Erreur : ce n'est pas le lien d'une vidéo YouTube. Sur YouTube : "
                           "Partager, puis Copier.", "negatif")
             return
+        match = self.type.get() == "match"
         try:
-            nom = nom_du_match(self.date.get(), self.adversaire.get())
+            nom = nom_du_match(self.date.get(), self.adversaire.get()) if match else None
         except ValueError as erreur:
             self.afficher(f"Erreur : {erreur}", "negatif")
             return
@@ -220,6 +255,10 @@ class Application:
                     "--progress", "--print", "after_move:FICHIER=%(filepath)s"]
         if nom:
             commande += ["-o", f"matchs/{nom}.%(ext)s"]
+        elif not match:
+            # pas de -P : yt-dlp ne lirait plus le yt-dlp.conf du projet
+            dossier = dossier_autres().replace("%", "%%")
+            commande += ["-o", os.path.join(dossier, "%(title).150s [%(id)s].%(ext)s")]
         commande += ["--", lien]
 
         self.occupe = True
