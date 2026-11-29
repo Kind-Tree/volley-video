@@ -65,6 +65,10 @@ Pour qui reprend le code, humain ou assistant.
 - **MP4 :** le fichier est lu via `URL.createObjectURL`. La fin d'extrait est surveillée avec `requestAnimationFrame` pendant la lecture, et `timeupdate` sert de secours. `extraitActif` empêche tout double déclenchement (fin, `ended`, clics rapides), et `jeton` invalide les minuteurs devenus obsolètes. La fin est limitée à la durée du fichier. Une action qui commence après la fin du fichier affiche un message, puis passe à la suivante après 2 s si l'enchaînement est coché. L'URL est libérée (`revokeObjectURL`) quand on change de fichier ou qu'on revient à YouTube.
 - **Tests :** quand l'onglet n'est pas affiché à l'écran, le navigateur suspend `requestAnimationFrame`. Seul `timeupdate` arrête alors l'extrait, avec jusqu'à environ 0,25 s de retard. Il faut mesurer la précision de fin avec la page visible.
 
+## Télécharger un match YouTube
+
+Double-cliquer sur `Telecharger un match.cmd`, coller le lien, cliquer sur **Télécharger**. La vidéo arrive dans `matchs/` dans la meilleure qualité disponible (réglages dans `yt-dlp.conf`). Nécessite Python, yt-dlp, ffmpeg et Deno. À réserver à ses propres vidéos ou à celles dont on a l'accord de l'auteur.
+
 ## Outil de montage (montage.py)
 
 Outil local, séparé de la page web : il assemble en une vidéo les actions d'un match à partir de timecodes (`timecodes/`), avec commentaires en sous-titres. Voir `CLAUDE.md` pour le format des fichiers et les options (`--precis`, `--incruster`, `--partage`, `--tag`, `--tous`, `--separes`). Les dossiers `matchs/`, `montages/` et `timecodes/` ne sont jamais publiés (`.gitignore`).

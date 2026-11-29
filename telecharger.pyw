@@ -1,0 +1,331 @@
+"""Fenetre de telechargement d'un match YouTube vers le dossier matchs/.
+
+Les reglages de qualite sont dans yt-dlp.conf, les couleurs dans charte/vbg-theme.css.
+"""
+import os
+import queue
+import re
+import shutil
+import subprocess
+import threading
+import unicodedata
+import winreg
+from datetime import datetime
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+MATCHS = os.path.join(ICI, "matchs")
+SANS_CONSOLE = subprocess.CREATE_NO_WINDOW
+LIEN_VIDEO = re.compile(
+    r"^https?://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?\S*v=|live/|shorts/)|youtu\.be/)[\w-]+\S*$"
+)
+
+
+def completer_path():
+    """Ajoute le PATH enregistre dans Windows (outils installes apres l'ouverture de session)."""
+    cles = (
+        (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+        (winreg.HKEY_CURRENT_USER, "Environment"),
+    )
+    for racine, chemin in cles:
+        try:
+            with winreg.OpenKey(racine, chemin) as cle:
+                valeur = winreg.QueryValueEx(cle, "Path")[0]
+        except OSError:
+            continue
+        os.environ["PATH"] += os.pathsep + os.path.expandvars(valeur)
+
+
+def couleurs():
+    with open(os.path.join(ICI, "charte", "vbg-theme.css"), encoding="utf-8-sig") as f:
+        return dict(re.findall(r"--vbg-([\w-]+):\s*(#[0-9A-Fa-f]{6})", f.read()))
+
+
+def nom_du_match(date, adversaire):
+    """Renvoie 'aaaa-mm-jj_adversaire', ou None si les deux champs sont vides."""
+    date, adversaire = date.strip(), adversaire.strip()
+    if not date and not adversaire:
+        return None
+    if not date or not adversaire:
+        raise ValueError("Remplis la date ET l'adversaire, ou laisse les deux vides.")
+    for modele in ("%d/%m/%Y", "%d-%m-%Y", "%Y-%m-%d"):
+        try:
+            jour = datetime.strptime(date, modele)
+            break
+        except ValueError:
+            pass
+    else:
+        raise ValueError("Date non comprise. Écris-la ainsi : 14/11/2026.")
+    simple = unicodedata.normalize("NFKD", adversaire).encode("ascii", "ignore").decode()
+    simple = re.sub(r"[^a-z0-9]+", "-", simple.lower()).strip("-")
+    if not simple:
+        raise ValueError("Nom d'adversaire non utilisable.")
+    return f"{jour:%Y-%m-%d}_{simple}"
+
+
+class Application:
+    def __init__(self, racine):
+        self.racine = racine
+        self.c = couleurs()
+        self.messages = queue.Queue()
+        self.processus = None
+        self.occupe = False
+        self.dernier_lien = ""
+        self.construire()
+        self.coller_si_youtube()
+        racine.bind("<FocusIn>", lambda e: self.coller_si_youtube())
+        racine.bind("<Return>", lambda e: self.lancer())
+        racine.protocol("WM_DELETE_WINDOW", self.fermer)
+        racine.after(100, self.lire_messages)
+
+    # ---------- Interface ----------
+    def construire(self):
+        c, r = self.c, self.racine
+        r.title("Télécharger un match")
+        r.configure(bg="white")
+        r.resizable(False, False)
+
+        entete = tk.Frame(r, bg=c["noir"], padx=20, pady=12)
+        entete.pack(fill="x")
+        self.logo = tk.PhotoImage(file=os.path.join(ICI, "charte", "logo-vbg.png"))
+        tk.Label(entete, image=self.logo, bg=c["noir"]).pack(side="left", padx=(0, 18))
+        titres = tk.Frame(entete, bg=c["noir"])
+        titres.pack(side="left")
+        for texte, couleur in (("TÉLÉCHARGER", "white"), ("UN MATCH YOUTUBE", c["orange"])):
+            tk.Label(titres, text=texte, bg=c["noir"], fg=couleur,
+                     font=("Arial", 18, "bold")).pack(anchor="w")
+
+        corps = tk.Frame(r, bg="white", padx=20, pady=16)
+        corps.pack(fill="both")
+        corps.columnconfigure(0, weight=1)
+        corps.columnconfigure(1, weight=2)
+
+        def etiquette(texte, ligne, colonne=0, couleur=c["texte"]):
+            tk.Label(corps, text=texte, bg="white", fg=couleur, font=("Arial", 10, "bold")).grid(
+                row=ligne, column=colonne, sticky="w", pady=(0, 3))
+
+        def champ(**options):
+            return tk.Entry(corps, font=("Arial", 11), relief="solid", bd=1, fg=c["texte"],
+                            highlightthickness=2, highlightbackground="white",
+                            highlightcolor=c["orange"], **options)
+
+        etiquette("Lien de la vidéo YouTube", 0)
+        self.lien = champ(width=56)
+        self.lien.grid(row=1, column=0, columnspan=2, sticky="we", ipady=4)
+        self.bouton_coller = self.bouton(corps, "Coller", self.coller)
+        self.bouton_coller.grid(row=1, column=2, padx=(8, 0), sticky="we")
+
+        tk.Label(corps, text="Facultatif : pour nommer le fichier", bg="white", fg=c["gris"],
+                 font=("Arial", 9)).grid(row=2, column=0, columnspan=3, sticky="w", pady=(12, 4))
+        etiquette("Date (14/11/2026)", 3)
+        etiquette("Adversaire", 3, 1)
+        self.date = champ(width=14)
+        self.date.grid(row=4, column=0, sticky="we", padx=(0, 8), ipady=4)
+        self.adversaire = champ()
+        self.adversaire.grid(row=4, column=1, columnspan=2, sticky="we", ipady=4)
+
+        self.bouton_go = tk.Button(
+            corps, text="TÉLÉCHARGER", command=self.lancer, font=("Arial", 12, "bold"),
+            bg=c["orange"], fg="white", activebackground=c["orange-texte"],
+            activeforeground="white", disabledforeground="white", relief="flat",
+            cursor="hand2", pady=8)
+        self.bouton_go.grid(row=5, column=0, columnspan=3, sticky="we", pady=(16, 10))
+
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("VBG.Horizontal.TProgressbar", background=c["orange"],
+                        troughcolor=c["fond"], bordercolor=c["filet"],
+                        lightcolor=c["orange"], darkcolor=c["orange"])
+        self.barre = ttk.Progressbar(corps, style="VBG.Horizontal.TProgressbar", maximum=100)
+        self.barre.grid(row=6, column=0, columnspan=3, sticky="we")
+
+        self.etat = tk.Label(corps, text="Colle un lien puis clique sur Télécharger.", bg="white",
+                             fg=c["texte"], font=("Arial", 10, "bold"), justify="left",
+                             anchor="w", wraplength=480)
+        self.etat.grid(row=7, column=0, columnspan=3, sticky="we", pady=8)
+
+        self.journal = tk.Text(corps, height=6, width=60, font=("Consolas", 8), bg=c["fond"],
+                               fg=c["gris"], relief="flat", wrap="word", state="disabled")
+        self.journal.grid(row=8, column=0, columnspan=3, sticky="we")
+        self.journal.bind("<Button-1>", lambda e: self.journal.focus_set())
+
+        self.bouton(corps, "Ouvrir le dossier des matchs", self.ouvrir_dossier).grid(
+            row=9, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        self.lien.focus_set()
+
+    def bouton(self, parent, texte, action):
+        return tk.Button(parent, text=texte, command=action, font=("Arial", 10),
+                         bg=self.c["fond"], fg=self.c["texte"], relief="solid", bd=1,
+                         cursor="hand2", padx=10)
+
+    def presse_papiers(self):
+        try:
+            return self.racine.clipboard_get().strip()
+        except tk.TclError:
+            return ""
+
+    def coller(self):
+        self.remplir(self.presse_papiers())
+
+    def coller_si_youtube(self):
+        texte = self.presse_papiers()
+        if (not self.occupe and not self.lien.get() and texte != self.dernier_lien
+                and LIEN_VIDEO.match(texte)):
+            self.remplir(texte)
+
+    def remplir(self, texte):
+        if not self.occupe:
+            self.lien.delete(0, "end")
+            self.lien.insert(0, texte)
+
+    def afficher(self, texte, couleur="texte"):
+        self.etat.configure(text=texte, fg=self.c[couleur])
+
+    def noter(self, ligne):
+        self.journal.configure(state="normal")
+        self.journal.insert("end", ligne + "\n")
+        self.journal.delete("1.0", "end-200l")
+        self.journal.see("end")
+        self.journal.configure(state="disabled")
+
+    def ouvrir_dossier(self):
+        os.makedirs(MATCHS, exist_ok=True)
+        os.startfile(MATCHS)
+
+    # ---------- Telechargement ----------
+    def lancer(self):
+        if self.occupe:
+            return
+        lien = self.lien.get().strip()
+        if not LIEN_VIDEO.match(lien):
+            self.afficher("Erreur : ce n'est pas le lien d'une vidéo YouTube. Sur YouTube : "
+                          "Partager, puis Copier.", "negatif")
+            return
+        try:
+            nom = nom_du_match(self.date.get(), self.adversaire.get())
+        except ValueError as erreur:
+            self.afficher(f"Erreur : {erreur}", "negatif")
+            return
+        if nom and os.path.exists(os.path.join(MATCHS, nom + ".mp4")):
+            self.afficher(f"Erreur : {nom}.mp4 existe déjà. Rien n'a été téléchargé.", "negatif")
+            return
+        programme = shutil.which("yt-dlp")
+        manquants = [o for o in ("yt-dlp", "ffmpeg", "deno") if not shutil.which(o)]
+        if manquants:
+            self.afficher("Erreur : outil introuvable : " + ", ".join(manquants), "negatif")
+            return
+
+        commande = [programme, "--encoding", "utf-8", "--newline", "--no-quiet", "--no-simulate",
+                    "--progress", "--print", "after_move:FICHIER=%(filepath)s"]
+        if nom:
+            commande += ["-o", f"matchs/{nom}.%(ext)s"]
+        commande += ["--", lien]
+
+        self.occupe = True
+        self.dernier_lien = lien
+        self.bouton_go.configure(state="disabled", text="EN COURS…")
+        self.journal.configure(state="normal")
+        self.journal.delete("1.0", "end")
+        self.journal.configure(state="disabled")
+        self.barre["value"] = 0
+        self.afficher("Recherche de la vidéo…")
+        threading.Thread(target=self.telecharger, args=(commande,), daemon=True).start()
+
+    def telecharger(self, commande):
+        """Tourne a part : n'agit sur la fenetre que par la file de messages."""
+        try:
+            self.processus = subprocess.Popen(
+                commande, cwd=ICI, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                creationflags=SANS_CONSOLE)
+            for ligne in self.processus.stdout:
+                self.messages.put(("ligne", ligne.rstrip()))
+            self.messages.put(("fin", self.processus.wait()))
+        except OSError as erreur:
+            self.messages.put(("ligne", f"ERROR: {erreur}"))
+            self.messages.put(("fin", 1))
+
+    def lire_messages(self):
+        while not self.messages.empty():
+            genre, valeur = self.messages.get()
+            if genre == "ligne":
+                self.traiter_ligne(valeur)
+            else:
+                self.terminer(valeur)
+        self.racine.after(100, self.lire_messages)
+
+    def traiter_ligne(self, ligne):
+        if ligne.startswith("FICHIER="):
+            self.fichier = ligne[len("FICHIER="):]
+            return
+        avancement = re.match(r"\[download\]\s+([\d.]+)%", ligne)
+        if avancement:
+            valeur = float(avancement.group(1))
+            self.barre["value"] = valeur
+            self.afficher(f"Fichier {self.numero} en cours : {valeur:.0f} %  (image puis son)")
+            return
+        self.noter(ligne)
+        if ligne.startswith("[download] Destination:"):
+            self.numero += 1
+        elif ligne.startswith(("[Merger]", "[VideoRemuxer]")):
+            self.afficher("Assemblage de l'image et du son…")
+        deja = re.match(r"\[download\] (.+) has already been downloaded", ligne)
+        # les morceaux image/son (.f299.mp4) repris apres coupure ne comptent pas
+        if deja and not re.search(r"\.f[\w-]+\.\w+$", deja.group(1)):
+            self.existait = True
+
+    numero = 0
+    existait = False
+    fichier = ""
+
+    def terminer(self, code):
+        if code != 0:
+            self.afficher("Erreur : le téléchargement a échoué. Copie le message ci-dessous "
+                          "pour le montrer à Claude.", "negatif")
+        elif self.existait:
+            self.afficher("Attention : cette vidéo était déjà dans le dossier. Rien de nouveau "
+                          "n'a été téléchargé.", "negatif")
+        else:
+            self.barre["value"] = 100
+            nom = os.path.basename(self.fichier) or "dossier matchs"
+            self.afficher(f"Terminé : {nom}", "positif")
+            self.lien.delete(0, "end")
+            self.date.delete(0, "end")
+            self.adversaire.delete(0, "end")
+        self.processus = None
+        self.occupe = False
+        self.numero, self.existait, self.fichier = 0, False, ""
+        self.bouton_go.configure(state="normal", text="TÉLÉCHARGER")
+
+    def fermer(self):
+        if self.processus and self.processus.poll() is None:
+            if not messagebox.askyesno(
+                    "Téléchargement en cours",
+                    "Arrêter le téléchargement et fermer ?\n"
+                    "Il reprendra si tu relances le même lien avec le même nom."):
+                return
+            if self.processus:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.processus.pid)],
+                               capture_output=True, creationflags=SANS_CONSOLE)
+        self.racine.destroy()
+
+
+def main():
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # texte net sur ecran agrandi
+    except (OSError, AttributeError):
+        pass
+    completer_path()
+    racine = tk.Tk()
+    try:
+        Application(racine)
+    except Exception as erreur:  # sans console, une erreur serait invisible
+        messagebox.showerror("Télécharger un match", str(erreur))
+        raise
+    racine.mainloop()
+
+
+if __name__ == "__main__":
+    main()
