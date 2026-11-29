@@ -19,6 +19,7 @@ from tkinter import messagebox, ttk
 ICI = os.path.dirname(os.path.abspath(__file__))
 MATCHS = os.path.join(ICI, "matchs")
 SANS_CONSOLE = subprocess.CREATE_NO_WINDOW
+SANS_INFO = "Titre : -\nDurée : -\nVidéo : -\nAudio : -"
 LIEN_VIDEO = re.compile(
     r"^https?://(?:www\.|m\.)?(?:youtube\.com/(?:watch\?\S*v=|live/|shorts/)|youtu\.be/)[\w-]+\S*$"
 )
@@ -110,8 +111,10 @@ def nom_codec(code):
 
 
 def description(info):
-    """Texte sur la qualite choisie par yt-dlp."""
+    """Texte sur la video (titre, duree) et la qualite choisie par yt-dlp."""
     video, audio = [], []
+    entete = ["Titre : " + (info.get("title") or "non précisé"),
+              "Durée : " + (duree(info["duration"]) if info.get("duration") else "non précisée")]
     largeur, hauteur = info.get("width"), info.get("height")
     if largeur and hauteur:
         video.append(f"{min(largeur, hauteur)}p ({largeur} × {hauteur})")
@@ -132,8 +135,8 @@ def description(info):
     canaux = info.get("audio_channels")
     if canaux:
         audio.append({1: "mono", 2: "stéréo"}.get(canaux, f"{canaux} canaux"))
-    lignes = ["Vidéo : " + (" · ".join(video) or "non précisé"),
-              "Audio : " + (" · ".join(audio) or "non précisé")]
+    lignes = entete + ["Vidéo : " + (" · ".join(video) or "non précisé"),
+                       "Audio : " + (" · ".join(audio) or "non précisé")]
     if info.get("filesize_approx"):
         lignes.append("Taille estimée : " + taille(info["filesize_approx"]))
     return "\n".join(lignes)
@@ -233,8 +236,9 @@ class Application:
                              anchor="w", wraplength=480)
         self.etat.grid(row=9, column=0, columnspan=3, sticky="we", pady=8)
 
-        self.qualite = tk.Label(corps, text="Vidéo : -\nAudio : -", bg=c["fond"], fg=c["texte"],
-                                font=("Arial", 10), justify="left", anchor="w", padx=10, pady=6)
+        self.qualite = tk.Label(corps, text=SANS_INFO, bg=c["fond"], fg=c["texte"],
+                                font=("Arial", 10), justify="left", anchor="w", padx=10, pady=6,
+                                wraplength=460)
         self.qualite.grid(row=10, column=0, columnspan=3, sticky="we", pady=(0, 8))
 
         self.journal = tk.Text(corps, height=4, width=60, font=("Consolas", 8), bg=c["fond"],
@@ -325,8 +329,8 @@ class Application:
                     "--progress-template",
                     "download:PROGRES=%(info.vcodec)s|%(progress.{status,downloaded_bytes,"
                     "total_bytes,total_bytes_estimate,speed,eta,elapsed})j",
-                    "--print", "before_dl:INFO=%(.{width,height,fps,vcodec,vbr,dynamic_range,"
-                    "acodec,abr,asr,audio_channels,filesize_approx})j",
+                    "--print", "before_dl:INFO=%(.{title,duration,width,height,fps,vcodec,vbr,"
+                    "dynamic_range,acodec,abr,asr,audio_channels,filesize_approx})j",
                     "--print", "after_move:FICHIER=%(filepath)s"]
         if nom:
             commande += ["-o", f"matchs/{nom}.%(ext)s"]
@@ -346,7 +350,7 @@ class Application:
         self.existait, self.fichier = False, ""
         self.octets, self.temps = 0, 0
         self.vitesse.configure(text="Vitesse : -")
-        self.qualite.configure(text="Vidéo : -\nAudio : -")
+        self.qualite.configure(text=SANS_INFO)
         self.afficher("Recherche de la vidéo…")
         threading.Thread(target=self.telecharger, args=(commande,), daemon=True).start()
 
