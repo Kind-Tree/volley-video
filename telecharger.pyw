@@ -3,6 +3,7 @@
 Un match va dans le dossier matchs/, une autre video dans Telechargements/YouTube.
 Les reglages de qualite sont dans yt-dlp.conf, les couleurs dans charte/vbg-theme.css.
 """
+import glob
 import json
 import os
 import queue
@@ -217,7 +218,10 @@ class Application:
             bg=c["orange"], fg="white", activebackground=c["orange-texte"],
             activeforeground="white", disabledforeground="white", relief="flat",
             cursor="hand2", pady=8)
-        self.bouton_go.grid(row=6, column=0, columnspan=3, sticky="we", pady=(16, 10))
+        self.bouton_go.grid(row=6, column=0, columnspan=2, sticky="we", pady=(16, 10))
+        self.bouton_annuler = self.bouton(corps, "Annuler", self.annuler)
+        self.bouton_annuler.configure(state="disabled")
+        self.bouton_annuler.grid(row=6, column=2, sticky="nswe", padx=(8, 0), pady=(16, 10))
 
         style = ttk.Style()
         style.theme_use("clam")
@@ -348,6 +352,8 @@ class Application:
         self.journal.configure(state="disabled")
         self.barre["value"] = 0
         self.existait, self.fichier = False, ""
+        self.annule, self.crees, self.processus = False, [], None
+        self.bouton_annuler.configure(state="normal")
         self.octets, self.temps = 0, 0
         self.vitesse.configure(text="Vitesse : -")
         self.qualite.configure(text=SANS_INFO)
@@ -361,6 +367,8 @@ class Application:
                 commande, cwd=ICI, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                 creationflags=SANS_CONSOLE)
+            if self.annule:  # clic sur Annuler avant le demarrage
+                self.arreter()
             for ligne in self.processus.stdout:
                 self.messages.put(("ligne", ligne.rstrip()))
             self.messages.put(("fin", self.processus.wait()))
@@ -392,6 +400,15 @@ class Application:
         except (ValueError, TypeError):
             pass  # ligne inattendue : elle reste lisible dans le journal
         self.noter(ligne)
+        # fichiers fabriques par ce telechargement, a effacer en cas d'annulation
+        cree = re.match(r"\[download\] Destination: (.+)$", ligne)
+        if cree:
+            chemin = cree.group(1)
+            self.crees += [chemin, chemin + ".part", chemin + ".ytdl"]
+        fusion = re.match(r'\[Merger\] Merging formats into "(.+)"$', ligne)
+        if fusion:
+            base, extension = os.path.splitext(fusion.group(1))
+            self.crees.append(f"{base}.temp{extension}")
         if ligne.startswith(("[Merger]", "[VideoRemuxer]")):
             self.afficher("Assemblage de l'image et du son…")
         deja = re.match(r"\[download\] (.+) has already been downloaded", ligne)
@@ -422,8 +439,54 @@ class Application:
             morceaux.append("reste " + duree(p["eta"]))
         self.vitesse.configure(text="  ·  ".join(morceaux))
 
+    def annuler(self):
+        if not self.occupe or self.annule:
+            return
+        if not messagebox.askyesno(
+                "Annuler",
+                "Arrêter et effacer tout ce qui a déjà été téléchargé pour cette vidéo ?\n\n"
+                "Pour reprendre plus tard : réponds Non, puis ferme la fenêtre."):
+            return
+        if not self.occupe:  # termine pendant que la question etait affichee
+            return
+        self.annule = True
+        self.bouton_annuler.configure(state="disabled")
+        self.afficher("Annulation…")
+        self.arreter()
+
+    def arreter(self):
+        """Arrete yt-dlp et les programmes qu'il a lances."""
+        if self.processus and self.processus.poll() is None:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.processus.pid)],
+                           capture_output=True, creationflags=SANS_CONSOLE)
+
+    def effacer_incomplets(self):
+        """Renvoie les noms des fichiers qui n'ont pas pu etre supprimes."""
+        restes = []
+        chemins = [os.path.join(ICI, c) for c in self.crees]
+        # videos en direct rediffusees : un petit fichier par morceau (.part-Frag12)
+        for chemin in [c for c in chemins if c.endswith(".part")]:
+            chemins += glob.glob(glob.escape(chemin) + "-Frag*")
+        for chemin in chemins:
+            try:
+                os.remove(chemin)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                restes.append(os.path.basename(chemin))
+        return restes
+
     def terminer(self, code):
-        if code != 0:
+        if self.annule and code != 0:
+            restes = self.effacer_incomplets()
+            self.barre["value"] = 0
+            self.vitesse.configure(text="Vitesse : -")
+            if restes:
+                self.afficher("Annulé, mais à supprimer à la main : " + ", ".join(restes),
+                              "negatif")
+            else:
+                self.afficher("Téléchargement annulé. Fichiers incomplets supprimés.")
+        elif code != 0:
             self.afficher("Erreur : le téléchargement a échoué. Copie le message ci-dessous "
                           "pour le montrer à Claude.", "negatif")
         elif self.existait:
@@ -443,6 +506,7 @@ class Application:
         self.processus = None
         self.occupe = False
         self.bouton_go.configure(state="normal", text="TÉLÉCHARGER")
+        self.bouton_annuler.configure(state="disabled")
 
     def fermer(self):
         if self.processus and self.processus.poll() is None:
@@ -451,9 +515,7 @@ class Application:
                     "Arrêter le téléchargement et fermer ?\n"
                     "Il reprendra si tu relances le même lien avec le même nom."):
                 return
-            if self.processus:
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.processus.pid)],
-                               capture_output=True, creationflags=SANS_CONSOLE)
+            self.arreter()
         self.racine.destroy()
 
 

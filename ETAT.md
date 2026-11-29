@@ -3,7 +3,7 @@
 ## Fait
 - Outils installés sur le PC principal : yt-dlp, ffmpeg, Deno, Python.
 - `yt-dlp.conf` : meilleure qualité disponible, fichier `.mp4`.
-- Application de téléchargement (`telecharger.pyw`) : match ou autre vidéo, vitesse, titre, durée, qualité audio et vidéo, icône du club (titre et durée pas encore vus à l'écran).
+- Application de téléchargement (`telecharger.pyw`) : match ou autre vidéo, vitesse, titre, durée, qualité audio et vidéo, icône du club, bouton Annuler (titre, durée et Annuler pas encore vus à l'écran).
 - `creer-raccourcis.ps1` : raccourcis Bureau et menu Démarrer.
 - Vérifié à l'écran : téléchargement d'une « autre vidéo » en 4K, icône dans la barre des tâches.
 - Tout est sur GitHub.
