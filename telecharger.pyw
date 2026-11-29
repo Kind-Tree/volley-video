@@ -3,6 +3,7 @@
 Un match va dans le dossier matchs/, une autre video dans Telechargements/YouTube.
 Les reglages de qualite sont dans yt-dlp.conf, les couleurs dans charte/vbg-theme.css.
 """
+import json
 import os
 import queue
 import re
@@ -76,6 +77,66 @@ def nom_du_match(date, adversaire):
     if not simple:
         raise ValueError("Nom d'adversaire non utilisable.")
     return f"{jour:%Y-%m-%d}_{simple}"
+
+
+def nombre(valeur, decimales=1):
+    """Nombre au format francais : 12,3"""
+    return f"{valeur:.{decimales}f}".replace(".", ",")
+
+
+def taille(octets):
+    if octets >= 1e9:
+        return f"{nombre(octets / 1e9, 2)} Go"
+    if octets >= 1e6:
+        return f"{nombre(octets / 1e6)} Mo"
+    return f"{nombre(octets / 1e3, 0)} Ko"
+
+
+def duree(secondes):
+    minutes, secondes = divmod(int(secondes), 60)
+    heures, minutes = divmod(minutes, 60)
+    if heures:
+        return f"{heures}:{minutes:02d}:{secondes:02d}"
+    return f"{minutes}:{secondes:02d}"
+
+
+def nom_codec(code):
+    for debut, nom in (("avc", "H.264"), ("h264", "H.264"), ("vp09", "VP9"), ("vp9", "VP9"),
+                       ("av01", "AV1"), ("hev", "H.265"), ("hvc", "H.265"), ("mp4a", "AAC"),
+                       ("opus", "Opus")):
+        if code.startswith(debut):
+            return nom
+    return code
+
+
+def description(info):
+    """Texte sur la qualite choisie par yt-dlp."""
+    video, audio = [], []
+    largeur, hauteur = info.get("width"), info.get("height")
+    if largeur and hauteur:
+        video.append(f"{min(largeur, hauteur)}p ({largeur} × {hauteur})")
+    if info.get("fps"):
+        video.append(f"{info['fps']:g} images/s".replace(".", ","))
+    if info.get("vcodec") not in (None, "none"):
+        video.append(nom_codec(info["vcodec"]))
+    if info.get("dynamic_range") not in (None, "SDR"):
+        video.append(info["dynamic_range"])
+    if info.get("vbr"):
+        video.append(f"{nombre(info['vbr'] / 1000)} Mbit/s")
+    if info.get("acodec") not in (None, "none"):
+        audio.append(nom_codec(info["acodec"]))
+    if info.get("abr"):
+        audio.append(f"{info['abr']:.0f} kbit/s")
+    if info.get("asr"):
+        audio.append(f"{nombre(info['asr'] / 1000)} kHz")
+    canaux = info.get("audio_channels")
+    if canaux:
+        audio.append({1: "mono", 2: "stéréo"}.get(canaux, f"{canaux} canaux"))
+    lignes = ["Vidéo : " + (" · ".join(video) or "non précisé"),
+              "Audio : " + (" · ".join(audio) or "non précisé")]
+    if info.get("filesize_approx"):
+        lignes.append("Taille estimée : " + taille(info["filesize_approx"]))
+    return "\n".join(lignes)
 
 
 class Application:
@@ -163,18 +224,26 @@ class Application:
         self.barre = ttk.Progressbar(corps, style="VBG.Horizontal.TProgressbar", maximum=100)
         self.barre.grid(row=7, column=0, columnspan=3, sticky="we")
 
+        self.vitesse = tk.Label(corps, text="Vitesse : -", bg="white", fg=c["texte"],
+                                font=("Arial", 10), anchor="w")
+        self.vitesse.grid(row=8, column=0, columnspan=3, sticky="we", pady=(6, 0))
+
         self.etat = tk.Label(corps, text="Colle un lien puis clique sur Télécharger.", bg="white",
                              fg=c["texte"], font=("Arial", 10, "bold"), justify="left",
                              anchor="w", wraplength=480)
-        self.etat.grid(row=8, column=0, columnspan=3, sticky="we", pady=8)
+        self.etat.grid(row=9, column=0, columnspan=3, sticky="we", pady=8)
 
-        self.journal = tk.Text(corps, height=6, width=60, font=("Consolas", 8), bg=c["fond"],
+        self.qualite = tk.Label(corps, text="Vidéo : -\nAudio : -", bg=c["fond"], fg=c["texte"],
+                                font=("Arial", 10), justify="left", anchor="w", padx=10, pady=6)
+        self.qualite.grid(row=10, column=0, columnspan=3, sticky="we", pady=(0, 8))
+
+        self.journal = tk.Text(corps, height=4, width=60, font=("Consolas", 8), bg=c["fond"],
                                fg=c["gris"], relief="flat", wrap="word", state="disabled")
-        self.journal.grid(row=9, column=0, columnspan=3, sticky="we")
+        self.journal.grid(row=11, column=0, columnspan=3, sticky="we")
         self.journal.bind("<Button-1>", lambda e: self.journal.focus_set())
 
         self.bouton_dossier = self.bouton(corps, "", self.ouvrir_dossier)
-        self.bouton_dossier.grid(row=10, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        self.bouton_dossier.grid(row=12, column=0, columnspan=3, sticky="e", pady=(10, 0))
         self.changer_type()
         self.lien.focus_set()
 
@@ -252,7 +321,13 @@ class Application:
             return
 
         commande = [programme, "--encoding", "utf-8", "--newline", "--no-quiet", "--no-simulate",
-                    "--progress", "--print", "after_move:FICHIER=%(filepath)s"]
+                    "--progress", "--progress-delta", "0.5",
+                    "--progress-template",
+                    "download:PROGRES=%(info.vcodec)s|%(progress.{status,downloaded_bytes,"
+                    "total_bytes,total_bytes_estimate,speed,eta,elapsed})j",
+                    "--print", "before_dl:INFO=%(.{width,height,fps,vcodec,vbr,dynamic_range,"
+                    "acodec,abr,asr,audio_channels,filesize_approx})j",
+                    "--print", "after_move:FICHIER=%(filepath)s"]
         if nom:
             commande += ["-o", f"matchs/{nom}.%(ext)s"]
         elif not match:
@@ -268,6 +343,10 @@ class Application:
         self.journal.delete("1.0", "end")
         self.journal.configure(state="disabled")
         self.barre["value"] = 0
+        self.existait, self.fichier = False, ""
+        self.octets, self.temps = 0, 0
+        self.vitesse.configure(text="Vitesse : -")
+        self.qualite.configure(text="Vidéo : -\nAudio : -")
         self.afficher("Recherche de la vidéo…")
         threading.Thread(target=self.telecharger, args=(commande,), daemon=True).start()
 
@@ -298,25 +377,46 @@ class Application:
         if ligne.startswith("FICHIER="):
             self.fichier = ligne[len("FICHIER="):]
             return
-        avancement = re.match(r"\[download\]\s+([\d.]+)%", ligne)
-        if avancement:
-            valeur = float(avancement.group(1))
-            self.barre["value"] = valeur
-            self.afficher(f"Fichier {self.numero} en cours : {valeur:.0f} %  (image puis son)")
-            return
+        try:
+            if ligne.startswith("PROGRES="):
+                codec, donnees = ligne[len("PROGRES="):].split("|", 1)
+                self.avancer(codec, json.loads(donnees))
+                return
+            if ligne.startswith("INFO="):
+                self.qualite.configure(text=description(json.loads(ligne[len("INFO="):])))
+                return
+        except (ValueError, TypeError):
+            pass  # ligne inattendue : elle reste lisible dans le journal
         self.noter(ligne)
-        if ligne.startswith("[download] Destination:"):
-            self.numero += 1
-        elif ligne.startswith(("[Merger]", "[VideoRemuxer]")):
+        if ligne.startswith(("[Merger]", "[VideoRemuxer]")):
             self.afficher("Assemblage de l'image et du son…")
         deja = re.match(r"\[download\] (.+) has already been downloaded", ligne)
         # les morceaux image/son (.f299.mp4) repris apres coupure ne comptent pas
         if deja and not re.search(r"\.f[\w-]+\.\w+$", deja.group(1)):
             self.existait = True
 
-    numero = 0
-    existait = False
-    fichier = ""
+    def avancer(self, codec, p):
+        fait = p.get("downloaded_bytes") or 0
+        total = p.get("total_bytes") or p.get("total_bytes_estimate")
+        if p.get("status") == "finished":
+            if p.get("elapsed"):
+                self.octets += total or fait
+                self.temps += p["elapsed"]
+            if total or fait:
+                self.barre["value"] = 100
+            return
+        quoi = "du son" if codec == "none" else "de l'image"
+        if total:
+            pourcent = min(100, 100 * fait / total)
+            self.barre["value"] = pourcent
+            self.afficher(f"Téléchargement {quoi} : {pourcent:.0f} %")
+        else:
+            self.afficher(f"Téléchargement {quoi}…")
+        morceaux = ["Vitesse : " + (taille(p["speed"]) + "/s" if p.get("speed") else "-"),
+                    taille(fait) + (f" sur {taille(total)}" if total else "")]
+        if p.get("eta") is not None:
+            morceaux.append("reste " + duree(p["eta"]))
+        self.vitesse.configure(text="  ·  ".join(morceaux))
 
     def terminer(self, code):
         if code != 0:
@@ -329,12 +429,15 @@ class Application:
             self.barre["value"] = 100
             nom = os.path.basename(self.fichier) or "dossier matchs"
             self.afficher(f"Terminé : {nom}", "positif")
+            if self.temps:
+                self.vitesse.configure(
+                    text=f"Vitesse moyenne : {taille(self.octets / self.temps)}/s  ·  "
+                         f"{taille(self.octets)} en {duree(self.temps)}")
             self.lien.delete(0, "end")
             self.date.delete(0, "end")
             self.adversaire.delete(0, "end")
         self.processus = None
         self.occupe = False
-        self.numero, self.existait, self.fichier = 0, False, ""
         self.bouton_go.configure(state="normal", text="TÉLÉCHARGER")
 
     def fermer(self):
