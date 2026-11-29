@@ -8,9 +8,10 @@
 - Vérifié à l'écran : téléchargement d'une « autre vidéo » en 4K, icône dans la barre des tâches.
 - Tout est sur GitHub.
 
+- Téléchargement « Match de volley » réussi sur une rediffusion de 3 h 15 (1080p H.264, image et son vérifiés).
+
 ## Pas encore testé
-- Téléchargement avec « Match de volley » (date et adversaire).
-- Montage (`montage.py`) sur une vidéo YouTube en 4K VP9.
+- Montage (`montage.py`) sur une vidéo YouTube (1080p H.264, puis 4K VP9).
 
 ## En cours
 - Installation sur le second PC : savoir si le dossier y est déjà relié à GitHub (`git pull`) ou s'il faut le cloner, puis installer les outils manquants et lancer `creer-raccourcis.ps1`.
@@ -20,4 +21,4 @@
 - Les règles globales (dépôt claude-config) classent encore volley-video « en pause ».
 
 ## Prochaine étape
-Télécharger un vrai match, puis tester un montage avec deux ou trois lignes « temps + commentaire ».
+Tester un montage sur le match téléchargé avec deux ou trois lignes « temps + commentaire ».
