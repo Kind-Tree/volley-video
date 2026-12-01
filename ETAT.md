@@ -1,4 +1,4 @@
-﻿# État du projet (29/11/2026)
+﻿# État du projet (01/12/2026)
 
 ## Fait
 - Outils installés sur le PC principal : yt-dlp, ffmpeg, Deno, Python.
@@ -14,6 +14,7 @@
 - Montage (`montage.py`) sur une vidéo YouTube (1080p H.264, puis 4K VP9).
 
 ## En cours
+- Essai du suivi du ballon (`docs/essai-suivi-ballon.md`) sur desktop-679iotr : étape 1 faite, étape 2 (`git clone`) donnée mais pas encore lancée. Relire les scripts téléchargés avant les étapes qui les exécutent (5 et suivantes).
 - Installation sur le second PC : savoir si le dossier y est déjà relié à GitHub (`git pull`) ou s'il faut le cloner, puis installer les outils manquants et lancer `creer-raccourcis.ps1`.
 
 ## À corriger
@@ -21,4 +22,4 @@
 - Les règles globales (dépôt claude-config) classent encore volley-video « en pause ».
 
 ## Prochaine étape
-Tester un montage sur le match téléchargé avec deux ou trois lignes « temps + commentaire ».
+Lancer l'étape 2 de l'essai du suivi du ballon. Ensuite : tester un montage sur le match téléchargé avec deux ou trois lignes « temps + commentaire ».
