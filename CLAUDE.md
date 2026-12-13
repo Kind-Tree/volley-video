@@ -57,7 +57,7 @@ Quand le coach donne un match et des lignes « temps + commentaire » :
 Une vidéo posée à la racine ou mal nommée : proposer de la ranger/renommer, ne pas le faire seul.
 
 ## Organisation des agents
-Reprise simplifiée de `volley-tournoi` (agents globaux dans `C:\Users\samue\.claude\agents\`, aucun agent propre à ce projet) :
+Reprise simplifiée de `vbg-tournoi` (agents globaux dans `C:\Users\samue\.claude\agents\`, aucun agent propre à ce projet) :
 - Session principale (Sonnet) : construit et lance les montages, fait tout le travail de préparation des timecodes.
 - Conseiller (advisor) : à consulter AVANT un choix de structure (format des fichiers, architecture du script, changement de technique de coupe) et quand une erreur revient deux fois.
 - `checker` (Opus, lecture seule, sur copie hors projet) : à lancer en fin de travail sur `montage.py`, puis corriger ce qu'il trouve. Il ne corrige rien lui-même. Après correction, rejouer ses cas ; dire clairement si lui-même n'a pas fait de seconde passe.
